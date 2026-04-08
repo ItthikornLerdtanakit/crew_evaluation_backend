@@ -94,7 +94,7 @@ app.post(process.env.SAVE_EVALUATION, async (req, res) => {
 // ดึงข้อมูลผู้ประเมิน
 app.post(process.env.EVALUATOR, async (req, res) => {
     try {
-        const result = await get_evaluator(req.body.level, req.body.supervisor, req.body.status);
+        const result = await get_evaluator(req.body.usertype, req.body.supervisor);
         res.send(result);
     } catch (error) {
         console.error(error);

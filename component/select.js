@@ -8,13 +8,13 @@ const get_period = `${now.getMonth() + 1 <= 6 ? 1 : 2}-${now.getFullYear()}`;
 
 // ตรวจสอบสิทธิ์ว่ามีสิทธิ์การเข้าถึงหรือไม่
 export const check_permission = async (oid) => {
-    const select = 'select e.employee_id, e.employee_code, e.employee_nameen, e.employee_position, e.employee_usertype, e.employee_level, d.department_id, d.department_code, d.department_name from employees e inner join departments d on e.department_id = d.department_id where employee_oid = ? and (e.department_id > ? && e.department_id < ?)';
-    const [result_employee] = await db.connectdatabase.query(select, [oid, 21, 27]);
+    const select = 'select e.employee_id, e.employee_code, e.employee_nameen, e.employee_position, e.employee_usertype, e.employee_level, d.department_id, d.department_code, d.department_name from employees e inner join departments d on e.department_id = d.department_id where e.employee_oid = ? and (e.employee_usertype = ? or (e.department_id >= ? and e.department_id <= ?))';
+    const [result_employee] = await db.connectdatabase.query(select, [oid, 'admin', 23, 24]);
     if (result_employee.length < 1) {
         return { status: 'no_exist_employee' };
     } else {
         const token = jwt.sign({ result_employee: result_employee[0] }, process.env.SECRET_KEY, { expiresIn: '1h' });
-        return { status: 'success', token, level: result_employee[0].employee_level };
+        return { status: 'success', token, usertype: result_employee[0].employee_usertype };
     }
 }
 
@@ -33,35 +33,32 @@ export const get_evalquestion = async () => {
 }
 
 // ดึงข้อมผูลผู้ประเมินทั้งเมินตามเงื่อนไข
-export const get_evaluator = async (level, employee_id, status) => {
+export const get_evaluator = async (usertype, employee_id, status) => {
     let sql = '', parameter = [];
     // กำหนด SQL query ตามเงื่อนไข
-    if (level === 'level_2') {
-        sql = 'select * from employees where employee_level = ? order by employee_level desc';
-        parameter.push('level_1');
-    } else if (level === 'level_3') {
-        sql = 'select * from employees where employee_level = ? or employee_level = ? order by employee_level desc';
-        parameter.push('level_1', 'level_2');
-    } else if (level === 'level_4') {
-        sql = 'select * from employees where employee_level != ? and employee_level != ? order by employee_level desc';
-        parameter.push('level_4', 'level_5');
-    } else if (level === 'level_5') {
-        sql = 'select * from employees where employee_level != ? order by employee_level desc';
-        parameter.push('level_5');
+    if (usertype === 'admin' || usertype === 'user' || usertype === 'OBE Sup') {
+        sql = 'select * from employees where employee_usertype != ? and employee_usertype != ? and (department_id >= ? and department_id <= ?)';
+        parameter.push('user', 'GBE Sup', 23, 24);
+    } else if (usertype === 'Team Leader') {
+        sql = 'select * from employees where employee_usertype = ? or employee_usertype = ? and (department_id >= ? and department_id <= ?)';
+        parameter.push('Cabin Leader', 'Cabin Crew', 23, 24);
+    } else if (usertype === 'Cabin Leader') {
+        sql = 'select * from employees where employee_usertype = ? and (department_id >= ? and department_id <= ?)';
+        parameter.push('Cabin Crew', 23, 24);
     }
     if (sql === '') {
         return 'nodata';
     } else {
         const [result] = await db.connectdatabase.query(sql, parameter);
-        const processed = await process_evaluations(result, employee_id, level, status);
+        const processed = await process_evaluations(result, employee_id, usertype);
         return processed;
     }
 }
 
 // ฟังก์ชันแยกการจัดการข้อมูลการประเมิน
-const process_evaluations = async (crews, supervisor, level, status) => {
+const process_evaluations = async (crews, supervisor, usertype) => {
     const promises = crews.map(item =>
-        process_evaluation_for_crew(item, supervisor, level, status)
+        process_evaluation_for_crew(item, supervisor, usertype)
     );
     const crewnew = await Promise.all(promises);
     return crewnew;
@@ -69,8 +66,8 @@ const process_evaluations = async (crews, supervisor, level, status) => {
 
 
 // ฟังก์ชันที่ใช้ในการจัดการข้อมูลการประเมินสำหรับแต่ละ crew
-const process_evaluation_for_crew = async (crew, supervisor, level, status) => {
-    if ((level === 'level_4' && status === 'all') || level === 'level_5') {
+const process_evaluation_for_crew = async (crew, supervisor, usertype) => {
+    if (usertype === 'user' || usertype === 'GBE Sup') {
         const sql = 'select * from evaluations where employee_id = ? and evaluation_round = ? order by evaluation_created_at desc';
         const [result] = await db.connectdatabase_crew.query(sql, [crew.employee_id, get_period]);
         crew.status = result.length > 0;
